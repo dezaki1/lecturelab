@@ -266,7 +266,8 @@ def store_transcript(lecture_id: int, data: dict[str, Any], fallback_reason: str
             lecture.meta = {**lecture.meta, "notice": "No speech detected in this recording."}
         llm = not no_speech and llm_configured()
         auto_generate = llm and get_settings().generation.auto
-        auto_cleanup = llm and cleanup_enabled(active_provider_name())
+        # Cleanup only ahead of generation: on demand, the Generate button runs it first.
+        auto_cleanup = auto_generate and cleanup_enabled(active_provider_name())
         if auto_generate:
             lecture.stages = {**lecture.stages, "generate": "pending"}
         if auto_cleanup:

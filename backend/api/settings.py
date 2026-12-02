@@ -120,6 +120,59 @@ def test_llm() -> dict[str, Any]:
     return {"ok": bool(result.parsed.ok), "model": result.model, "provider": result.provider}
 
 
+# Study material -----------------------------------------------------------------------------
+GENERATION_EDITABLE = ("auto", "skip", "subject_hub_auto")
+
+
+class GenerationSettings(BaseModel):
+    auto: bool | None = None
+    skip: list[str] | None = None
+    subject_hub_auto: bool | None = None
+
+
+def apply_saved_generation(settings) -> None:  # type: ignore[no-untyped-def]
+    saved = load_state().get("generation") or {}
+    for k in GENERATION_EDITABLE:
+        if k in saved:
+            setattr(settings.generation, k, saved[k])
+
+
+def generation_settings() -> dict[str, Any]:
+    from backend.pipeline.generate import SKIPPABLE
+
+    cfg = get_settings().generation
+    return {
+        "auto": cfg.auto,
+        "skip": [k for k in cfg.skip if k in SKIPPABLE],
+        "subject_hub_auto": cfg.subject_hub_auto,
+        "skippable": list(SKIPPABLE),
+    }
+
+
+@router.get("/generation")
+def get_generation() -> dict[str, Any]:
+    return generation_settings()
+
+
+@router.put("/generation")
+def put_generation(req: GenerationSettings) -> dict[str, Any]:
+    """When study material is made and which parts (fewer parts and on demand cost less)."""
+    from backend.pipeline.generate import SKIPPABLE
+
+    if req.skip is not None:
+        unknown = set(req.skip) - set(SKIPPABLE)
+        if unknown:
+            raise HTTPException(422, f"Unknown section(s): {sorted(unknown)}")
+        if set(SKIPPABLE) <= set(req.skip):
+            raise HTTPException(422, "Keep at least one part")
+    cfg = get_settings().generation
+    for k, v in req.model_dump(exclude_none=True).items():
+        setattr(cfg, k, v)
+    update_state(generation={k: getattr(cfg, k) for k in GENERATION_EDITABLE})
+    bus.publish("settings", {})
+    return generation_settings()
+
+
 # Backup --------------------------------------------------------------------------------------
 BACKUP_EDITABLE = ("enabled", "folder", "interval_hours")
 

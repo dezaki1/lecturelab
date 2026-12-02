@@ -101,6 +101,7 @@ def create_app(
     set_settings(settings)
     slides.apply_saved_settings(settings)
     settings_api.apply_saved_backup(settings)
+    settings_api.apply_saved_generation(settings)
     timetable.apply_saved_settings(settings)
     planner.apply_saved_settings(settings)
     lan_api.apply_saved_settings(settings)

@@ -7,6 +7,7 @@ import { BackupSettings } from '@/components/BackupSettings'
 import { LanSettings } from '@/components/LanSettings'
 import { MoodleWatchSettings } from '@/components/MoodleWatch'
 import { SlideCaptureSettings } from '@/components/SlideCaptureSettings'
+import { StudyMaterialSettings } from '@/components/StudyMaterialSettings'
 import { TimetableSettings } from '@/components/TimetableSettings'
 import { VoiceSettings } from '@/components/VoiceSettings'
 import { Button } from '@/components/ui/button'
@@ -130,6 +131,8 @@ export function SettingsPage() {
             ))}
         </div>
       </section>
+
+      <StudyMaterialSettings />
 
       <section className="mt-6 space-y-4 rounded-lg border bg-card p-5">
         <div>

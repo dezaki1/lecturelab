@@ -10,7 +10,6 @@ from pydantic import BaseModel, Field
 from sqlmodel import Session, col, select
 
 from backend.ai.providers import active_provider_name, is_configured
-from backend.core import jobs
 from backend.core.db import get_session
 from backend.core.events import bus
 from backend.core.models import (
@@ -20,15 +19,13 @@ from backend.core.models import (
     Job,
     JobStatus,
     Lecture,
-    LectureStatus,
     Note,
     Question,
     TranscriptSegment,
     utcnow,
 )
-from backend.pipeline.generate import ALL_KINDS, estimate
+from backend.pipeline.generate import ALL_KINDS, estimate, start_generation
 from backend.pipeline.hints import lecture_hints
-from backend.pipeline.stages import GENERATE_JOB
 from backend.search.index import INDEX_JOB, queue_index
 from backend.search.retrieve import lecture_numbers
 
@@ -135,7 +132,7 @@ class SubjectHint(HintRead):
 
 
 class GenerateRequest(BaseModel):
-    kinds: list[str] | None = None  # None = everything
+    kinds: list[str] | None = None  # None = everything switched on in Settings
     instructions: str = ""
 
 
@@ -262,8 +259,7 @@ def post_generate(
         raise HTTPException(409, "No speech was detected in this recording")
     if not is_configured():
         raise HTTPException(409, "Add an Anthropic API key on the Settings page first")
-    kinds = req.kinds or list(ALL_KINDS)
-    unknown = set(kinds) - set(ALL_KINDS)
+    unknown = set(req.kinds or ()) - set(ALL_KINDS)
     if unknown:
         raise HTTPException(422, f"Unknown section(s): {sorted(unknown)}")
     busy = session.exec(
@@ -275,18 +271,9 @@ def post_generate(
     ).first()
     if busy:
         raise HTTPException(409, "This lecture is already being processed")
-    lecture.stages = {**lecture.stages, "generate": "pending"}
-    lecture.status = LectureStatus.processing
-    session.add(lecture)
-    session.commit()
-    job = jobs.enqueue(
-        session,
-        GENERATE_JOB,
-        lecture_id=lecture_id,
-        payload={"kinds": kinds, "instructions": req.instructions},
-    )
+    job_id = start_generation(session, lecture, req.kinds, req.instructions)
     bus.publish("lecture", {"id": lecture_id, "subject_id": lecture.subject_id})
-    return {"job_id": job.id, "provider": active_provider_name()}
+    return {"job_id": job_id, "provider": active_provider_name()}
 
 
 @router.get("/notes/{note_id}", response_model=NoteRead)

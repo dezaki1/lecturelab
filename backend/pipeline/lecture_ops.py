@@ -131,7 +131,7 @@ def refresh_subjects(s: Session, subject_ids: list[int], lecture_day: date) -> N
     from backend.pipeline.subject_hub import (
         HUB_KIND,
         current_subject_note,
-        hub_enabled,
+        hub_auto,
         lectures_with_notes,
         queue_subject_update,
     )
@@ -167,7 +167,7 @@ def refresh_subjects(s: Session, subject_ids: list[int], lecture_day: date) -> N
                     s.add(n)
             s.commit()
         else:
-            if llm and hub_enabled(active_provider_name()):
+            if llm and hub_auto(active_provider_name()):
                 queue_subject_update(s, sid, force=True)
             sheet = current_subject_note(s, sid, CHEATSHEET_KIND)
             if sheet is not None and llm and not is_building(s, sid):

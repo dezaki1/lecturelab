@@ -43,9 +43,14 @@ def hub_enabled(provider_name: str) -> bool:
     return cfg.subject_hub and (provider_name not in ("ollama", "openai") or cfg.subject_hub_local)
 
 
+def hub_auto(provider_name: str) -> bool:
+    """Rebuild after every generated or moved lecture; otherwise only its Update button."""
+    return hub_enabled(provider_name) and get_settings().generation.subject_hub_auto
+
+
 def queue_subject_update(s: Session, subject_id: int, *, force: bool = False) -> bool:
     """Queue one update per subject (a waiting job already covers later lectures)."""
-    if not force and not hub_enabled(active_provider_name()):
+    if not force and not hub_auto(active_provider_name()):
         return False
     waiting = s.exec(
         select(Job).where(Job.kind == SUBJECT_JOB, Job.status == JobStatus.queued)

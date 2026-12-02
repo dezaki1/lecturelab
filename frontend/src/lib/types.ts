@@ -514,6 +514,13 @@ export interface Materials {
   explanations: Explanation[]
 }
 
+export interface GenerationSettings {
+  auto: boolean // generate right after transcription (else only the Generate button)
+  skip: string[] // parts a full generation leaves out
+  subject_hub_auto: boolean // course overview after every lecture (else its Update button)
+  skippable: string[]
+}
+
 export interface LLMSettings {
   provider: string
   providers: string[]

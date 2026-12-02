@@ -149,6 +149,14 @@ Setup: open **Settings**, paste an Anthropic API key (stored in Windows Credenti
 lecture page shows a cost estimate before generating, typically a few tens of cents for a
 90-minute lecture with Claude Sonnet 5.5.
 
+**Spend less** (Settings → **Study material**): switch off **Make it automatically after each
+lecture** and lectures are still recorded, transcribed and searchable for free, but get their
+study material only when you press **Generate** on the lecture page (or **Generate all** on
+Jobs), so you pay only for the lectures you study. Untick parts you don't use (e.g. the
+glossary); exam hints always run, they read the lecture once and the other parts reuse that.
+**Update the course overview after each lecture** off: the overview is rewritten only when you
+press **Update** on the course page (it was about a fifth of the cost).
+
 **Half price** (Settings, on by default): notes, cards, questions and course overviews go through
 Anthropic's batch service at 50% of the price. They're usually ready a few minutes later than
 otherwise (rarely up to an hour); chat, exam grading and oral practice stay instant. While Claude
@@ -388,7 +396,7 @@ Each subject page has tabs next to the lecture list:
 
 - **Course overview**: the course so far and a recap per lecture, updated automatically after
   each lecture gets its study material (about $0.05-0.10 per update with Claude; **Update** to
-  run it by hand).
+  run it by hand, or only by hand: Settings → Study material).
 - **Topics**: the course's topics with the lectures and note sections that teach them and your
   **mastery** per topic (recall of the topic's flashcards today), sortable "weakest first".
 - **Concept map**: the key ideas and how they relate; click a concept to open its lecture.

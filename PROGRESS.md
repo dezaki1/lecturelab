@@ -316,6 +316,12 @@ Phase 3 complete (2026-10-15).
   (adds yt-dlp-ejs) and `--js-runtimes node:<path>` when Node is on PATH (it builds the UI).
   - Verified here: yt-dlp reports "JS runtimes: node" and yt_dlp_ejs. YouTube itself blocks this
     cloud machine (bot check), so the actual audio tracks are untested until the laptop.
+- [x] **Spend less on study material** (2026-12-02): Settings → Study material: generate only
+  on demand (transcription stays automatic and free; the Generate button runs the cleanup
+  first), choose the parts (`generation.skip`; hints always run), course overview after each
+  lecture or only on Update. Empty tabs of skipped parts are hidden on the lecture page.
+  - Why: $40 spent since October (about $0.27 per lecture, a fifth of it course overviews)
+    while the material was hardly studied; the user switched to on demand without the glossary.
 
 ## Decisions (from SPEC §13, 2026-10-08)
 

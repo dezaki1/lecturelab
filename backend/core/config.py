@@ -126,7 +126,11 @@ class LLMConfig(BaseModel):
 
 class GenerationConfig(BaseModel):
     # Generate study material automatically after transcription (if an LLM is configured).
+    # Off: only the lecture's Generate button does (transcript cleanup then runs first).
     auto: bool = True
+    # Sections a full generation leaves out (see generate.SKIPPABLE); "hints" always runs, it
+    # writes the prompt cache. Settings page -> state.json "generation".
+    skip: list[str] = []
     verify: bool = True
     # Local models passed wrong answers in testing; "ok" from them is false confidence, so by
     # default items generated offline stay "unchecked".
@@ -146,6 +150,8 @@ class GenerationConfig(BaseModel):
     # default: it reads all lectures' notes, which takes a long time on a small GPU.
     subject_hub: bool = True
     subject_hub_local: bool = False
+    # Rebuild it after every generated lecture; off: only its Update button does.
+    subject_hub_auto: bool = True
 
 
 class SearchConfig(BaseModel):

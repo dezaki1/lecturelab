@@ -24,8 +24,7 @@ from backend.core.models import (
     UsageRecord,
     utcnow,
 )
-from backend.pipeline.generate import ALL_KINDS, estimate
-from backend.pipeline.stages import GENERATE_JOB
+from backend.pipeline.generate import estimate, start_generation
 from backend.search.retrieve import lecture_numbers
 
 router = APIRouter(prefix="/api", tags=["jobs"])
@@ -268,11 +267,7 @@ def generate_pending(session: Session = Depends(get_session)) -> dict[str, int]:
         ).first()
         if busy:
             continue
-        lec.stages = {**lec.stages, "generate": "pending"}
-        lec.status = LectureStatus.processing
-        session.add(lec)
-        session.commit()
-        jobs.enqueue(session, GENERATE_JOB, lecture_id=lec.id, payload={"kinds": list(ALL_KINDS)})
+        start_generation(session, lec)
         bus.publish("lecture", {"id": lec.id, "subject_id": lec.subject_id})
         queued += 1
     return {"queued": queued}

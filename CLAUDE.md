@@ -172,6 +172,12 @@ start; start.ps1 now also falls back to `uv run --no-sync` when `uv sync` can't 
   failed OCR never fails the lecture. `ocr_text == " "` means "OCR ran, no text".
 - UI-editable settings that aren't secrets (LLM provider, slide capture) live in state.json and
   override config.toml at startup.
+- Study material settings (Settings -> state.json "generation": `auto`, `skip`,
+  `subject_hub_auto`): a full generation makes `generate.default_kinds()` (ALL_KINDS minus
+  `skip`; only `SKIPPABLE` note/item kinds, never "hints") and `is_full(kinds)` replaces "all
+  kinds" checks. With `auto` off transcription queues neither cleanup nor generate; the
+  Generate button (`generate.start_generation`) runs cleanup first when it never ran.
+  `subject_hub.hub_auto()` gates the overview rebuild after generation and lecture moves.
 - Generation kinds run in ALL_KINDS order: "hints" first (alone; it writes the prompt cache and
   later calls read its result), then the 7 sections + "explanations" (confused/question
   bookmarks) in parallel. All 9 output schemas are the shared tool set.

@@ -172,6 +172,7 @@ export function LecturePage() {
 
   // A PDF studied like a lecture: positions are pages (one minute each), shown in the viewer.
   const isDoc = lecture.source === 'document'
+  const generated = lecture.stages.generate === 'done'
   const seek = (t: number, preRoll: number) => {
     if (isDoc) {
       const i = shown.findIndex((s) => s.page === pageOf(t))
@@ -358,8 +359,13 @@ export function LecturePage() {
                 <TabsTrigger value="flashcards">Flashcards{count(materials?.flashcards)}</TabsTrigger>
                 <TabsTrigger value="exercises">Exercises{count(materials?.exercises)}</TabsTrigger>
                 <TabsTrigger value="questions">Exam questions{count(materials?.questions)}</TabsTrigger>
-                <TabsTrigger value="glossary">Glossary</TabsTrigger>
-                <TabsTrigger value="announcements">Announcements</TabsTrigger>
+                {/* Parts switched off in Settings leave no note behind: no empty tab for them. */}
+                {(!generated || materials?.notes.glossary) && (
+                  <TabsTrigger value="glossary">Glossary</TabsTrigger>
+                )}
+                {(!generated || materials?.notes.announcements) && (
+                  <TabsTrigger value="announcements">Announcements</TabsTrigger>
+                )}
                 {!isDoc && (
                   <TabsTrigger value="bookmarks">Bookmarks ({lecture.bookmarks.length})</TabsTrigger>
                 )}

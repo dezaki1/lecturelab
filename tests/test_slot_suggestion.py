@@ -21,7 +21,10 @@ from tests.test_timetable import ics
 
 pytestmark = pytest.mark.skipif(shutil.which("ffmpeg") is None, reason="ffmpeg not on PATH")
 FIXTURE = Path(__file__).parent / "fixtures" / "lecture.m4a"
-MODIFIED = datetime(2026, 10, 12, 10, 40, tzinfo=UTC)  # the tablet's file time
+# The tablet's file time: recent, the timetable only expands the last 30 days of events.
+MODIFIED = datetime.now(UTC).replace(hour=10, minute=40, second=0, microsecond=0) - timedelta(
+    days=3
+)
 
 
 @pytest.fixture
@@ -52,7 +55,7 @@ def _import(c: TestClient, subject_id: int) -> dict:
         "/api/imports",
         params={
             "subject_id": subject_id,
-            "filename": "Screen_Recording_20261012.mp4",
+            "filename": f"Screen_Recording_{MODIFIED:%Y%m%d}.mp4",
             "last_modified_ms": int(MODIFIED.timestamp() * 1000),
         },
         content=FIXTURE.read_bytes(),

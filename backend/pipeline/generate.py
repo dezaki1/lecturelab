@@ -28,6 +28,7 @@ from backend.ai import schemas as sc
 from backend.ai.prompts import load_prompt
 from backend.ai.providers import Provider, get_provider
 from backend.ai.types import LLMError, LLMRequest, LLMResult
+from backend.core import jobs
 from backend.core.config import get_settings
 from backend.core.db import session_scope
 from backend.core.events import bus
@@ -60,6 +61,45 @@ ITEM_KINDS = ("flashcards", "exercises", "questions")
 ALL_KINDS = ("hints", *NOTE_KINDS, *ITEM_KINDS, "explanations")
 HINT_AWARE = (*NOTE_KINDS, *ITEM_KINDS)
 SHARED_OUTPUTS = {k: sc.OUTPUTS[k] for k in ALL_KINDS}
+SKIPPABLE = (*NOTE_KINDS, *ITEM_KINDS)
+
+
+def default_kinds() -> list[str]:
+    """What a full generation makes: every kind except the ones switched off in Settings."""
+    skip = set(get_settings().generation.skip) & set(SKIPPABLE)
+    return [k for k in ALL_KINDS if k not in skip]
+
+
+def is_full(kinds: list[str]) -> bool:
+    return set(default_kinds()) <= set(kinds)
+
+
+def start_generation(
+    s: Session, lecture: Lecture, kinds: list[str] | None = None, instructions: str = ""
+) -> int | None:
+    """Queue study material for a lecture (the Generate button). A full generation of a lecture
+    whose transcript was never cleaned up (automatic generation off) runs the cleanup first,
+    which then queues the generation itself; returns the generate job's id otherwise."""
+    from backend.ai.providers import active_provider_name
+    from backend.pipeline.cleanup import cleanup_enabled, queue_cleanup
+
+    lecture.stages = {**lecture.stages, "generate": "pending"}
+    lecture.status = LectureStatus.processing
+    s.add(lecture)
+    s.commit()
+    if (
+        not kinds
+        and not instructions
+        and "cleanup" not in lecture.stages
+        and not is_document(lecture)
+        and cleanup_enabled(active_provider_name())
+    ):
+        queue_cleanup(s, lecture.id, then="generate")  # type: ignore[arg-type]
+        return None
+    payload = {"kinds": kinds or default_kinds(), "instructions": instructions}
+    return jobs.enqueue(s, GENERATE_JOB, lecture_id=lecture.id, payload=payload).id
+
+
 LANGUAGE_NAMES = {"en": "English", "de": "German"}
 TS = re.compile(r"^(?:(\d+):)?(\d{1,3}):(\d{2})$")
 REF_TOLERANCE_S = 5.0
@@ -819,7 +859,7 @@ def verify_items(
 # Job ------------------------------------------------------------------------------------------
 @handler(GENERATE_JOB)
 def generate(ctx_job: JobContext) -> None:
-    kinds = [k for k in (ctx_job.payload.get("kinds") or ALL_KINDS) if k in ALL_KINDS]
+    kinds = [k for k in (ctx_job.payload.get("kinds") or default_kinds()) if k in ALL_KINDS]
     kinds.sort(key=ALL_KINDS.index)  # hints first: later calls use them
     instructions = ctx_job.payload.get("instructions") or ""
     lecture_id = ctx_job.lecture_id
@@ -902,7 +942,7 @@ def _finish(lecture_id: int, errors: dict[str, str], kinds: list[str]) -> None:
             else None
         )
         meta = {**lecture.meta, "generated_at": utcnow().isoformat()}
-        if ok and set(kinds) == set(ALL_KINDS):
+        if ok and is_full(kinds):
             meta.pop("moved_from", None)  # rewritten for its (new) subject
         lecture.meta = meta
         s.add(lecture)
@@ -914,7 +954,7 @@ def _finish(lecture_id: int, errors: dict[str, str], kinds: list[str]) -> None:
             queue_index(s, lecture_id)
             if set(kinds) & {"summary", "notes", "glossary", "hints"}:
                 queue_subject_update(s, lecture.subject_id)
-            if set(kinds) == set(ALL_KINDS):
+            if is_full(kinds):
                 from backend.pipeline.recap import maybe_auto_queue
 
                 maybe_auto_queue(s, lecture_id)
@@ -922,7 +962,7 @@ def _finish(lecture_id: int, errors: dict[str, str], kinds: list[str]) -> None:
     bus.publish("lecture", {"id": lecture_id, "subject_id": subject_id})
     if len(errors) < len(kinds):
         # Only a full generation announces the lecture; regenerating one section is quiet.
-        if set(kinds) == set(ALL_KINDS):
+        if is_full(kinds):
             lecture_ready(lecture_id, title)
     else:
         bus.publish(
@@ -950,11 +990,12 @@ def estimate(session: Session, lecture: Lecture) -> dict[str, Any]:
     minutes = (lecture.duration_s or 0) / 60
     provider = active_provider_name()
     model = get_settings().llm.anthropic_main
-    out_tokens = int(9000 + minutes * 330)  # incl. thinking, measured on test lectures
+    calls = len(default_kinds())
+    # incl. thinking, measured on test lectures (all kinds); fewer sections, less output
+    out_tokens = int((9000 + minutes * 330) * calls / len(ALL_KINDS))
     if provider != "anthropic" or model not in PRICING:
         return {"provider": provider, "usd": 0.0, "context_tokens": ctx_tokens}
     p = PRICING[model]
-    calls = len(ALL_KINDS)
     usd = (ctx_tokens * p[2] + (calls - 1) * ctx_tokens * p[3] + out_tokens * p[1]) / 1e6
     return {
         "provider": provider,

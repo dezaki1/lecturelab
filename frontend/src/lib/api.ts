@@ -12,6 +12,7 @@ import type {
   ReviewSummary,
   SearchHit,
   Estimate,
+  GenerationSettings,
   LLMSettings,
   Materials,
   Note,
@@ -230,6 +231,9 @@ export const api = {
   llmSettings: () => request<LLMSettings>('GET', '/api/settings/llm'),
   setProvider: (provider: string) => request<LLMSettings>('PUT', '/api/settings/llm/provider', { provider }),
   setBatch: (enabled: boolean) => request<LLMSettings>('PUT', '/api/settings/llm/batch', { enabled }),
+  generationSettings: () => request<GenerationSettings>('GET', '/api/settings/generation'),
+  setGeneration: (body: Partial<Omit<GenerationSettings, 'skippable'>>) =>
+    request<GenerationSettings>('PUT', '/api/settings/generation', body),
   setApiKey: (key: string, provider = 'anthropic') =>
     request<{ set: boolean; hint: string | null }>('PUT', '/api/settings/api-key', { provider, key }),
   deleteApiKey: (provider = 'anthropic') => request<unknown>('DELETE', `/api/settings/api-key/${provider}`),
