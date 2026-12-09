@@ -244,10 +244,14 @@ Then:
 - **Overview** shows today's lectures, the running one marked *now*.
 - Starting a recording without picking a subject (hotkey, tray, or the panel, which preselects
   it) uses the course that is on (from 10 minutes before it starts) and its type (VL/UE).
+  When several courses share the slot, it takes the one you last recorded at that weekday and
+  time (a lecture you moved counts for the course you moved it to; Moodle downloads don't
+  count), and the notice names the others so you can change the course on the lecture page.
 - A reminder pops up 2 minutes before each lecture (configurable) with a **Record** button.
 - **Record automatically when Zoom is open during a lecture** (off by default): starts recording
   when a Zoom meeting window is open during a slot and stops once the slot is over and Zoom has
-  been closed for a minute. Each slot is recorded at most once automatically.
+  been closed for a minute. Each slot is recorded at most once automatically (a slot shared by
+  several courses counts once).
 
 ## Oral practice: teach-back and oral exam
 

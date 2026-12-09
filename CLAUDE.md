@@ -211,6 +211,11 @@ start; start.ps1 now also falls back to `uv run --no-sync` when `uv sync` can't 
 - Background schedulers (backup, timetable) are threads started in the app lifespan only when
   `start_worker`; tests call their methods directly with a fixed `now` (and a fake `find_zoom`).
 - Recorder start without subject_id: timetable slot first, then the last-used subject.
+  Courses sharing a slot (`timetable.service.slots_now` / `slots_for`): `pick_slot` takes the
+  course of the most recent own *recording* (source "recording"; imports are often Moodle
+  downloads of the course not attended) in that weekly slot, else the last-used subject; the
+  slot dict gets `also` (other courses' names) for the notices. Auto-record marks every
+  event of the shared slot; no move suggestion when the lecture's subject is among them.
 - LAN mode: anything reachable through `LanGuard` is reachable from the network. New PC-only
   endpoints (settings, secrets, things that fetch URLs or touch devices) go into
   `lan.BLOCKED`. Tests keep the token in memory (autouse conftest fixture) and bind LAN

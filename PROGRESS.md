@@ -329,6 +329,13 @@ Phase 3 complete (2026-10-15).
   lecture or only on Update. Empty tabs of skipped parts are hidden on the lecture page.
   - Why: $40 spent since October (about $0.27 per lecture, a fifth of it course overviews)
     while the material was hardly studied; the user switched to on demand without the glossary.
+- [x] **Shared timetable slots** (2026-12-09): recordings started without a course (hotkey,
+  tray, auto-record) took the first of several courses in the same slot (a Special Topics
+  lecture landed in Math III). Now the course last recorded at that weekday and time wins
+  (own recordings only), the notice names the other courses, auto-record counts the shared
+  slot once, and no "move it?" notice when the lecture's course is one of them.
+  - Checked on a snapshot of the real timetable: all five shared slots pick the course
+    actually recorded there.
 
 ## Decisions (from SPEC §13, 2026-10-08)
 

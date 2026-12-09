@@ -228,14 +228,77 @@ def events_between(s: Session, start: datetime, end: datetime) -> list[dict[str,
     return [_event_dict(e, c, subjects) for e, c in rows]  # type: ignore[arg-type]
 
 
-def current_slot(s: Session, now: datetime | None = None) -> dict[str, Any] | None:
-    """The mapped, not ignored event running now (or starting within ``early_min``)."""
+def slots_now(s: Session, now: datetime | None = None) -> list[dict[str, Any]]:
+    """Every mapped, not ignored event running now (or starting within ``early_min``): several
+    when courses share a slot."""
     now = now or utcnow()
     early = timedelta(minutes=get_settings().timetable.early_min)
-    for ev in events_between(s, now - timedelta(hours=6), now + early):
-        if not ev["ignored"] and ev["subject_id"] and ev["start"] - early <= now < ev["end"]:
-            return ev
-    return None
+    return [
+        ev
+        for ev in events_between(s, now - timedelta(hours=6), now + early)
+        if not ev["ignored"] and ev["subject_id"] and ev["start"] - early <= now < ev["end"]
+    ]
+
+
+def current_slot(s: Session, now: datetime | None = None) -> dict[str, Any] | None:
+    """The event a recording started now belongs to (``pick_slot`` when courses share it)."""
+    return pick_slot(s, slots_now(s, now))
+
+
+def also_note(slot: dict[str, Any]) -> str:
+    """ ". Also at this time: …" for a slot picked out of several courses."""
+    if not slot.get("also"):
+        return ""
+    return (
+        f". Also at this time: {', '.join(slot['also'])}"
+        " (wrong course? change it on the lecture page)"
+    )
+
+
+def _same_weekly_slot(t: datetime, ev: dict[str, Any]) -> bool:
+    """``t`` falls in the weekly recurrence of ``ev``: same weekday, from half an hour before
+    its start to its end (local time: the timetable repeats in local time)."""
+    t, start, end = t.astimezone(), ev["start"].astimezone(), ev["end"].astimezone()
+    if t.weekday() != start.weekday():
+        return False
+    minute = t.hour * 60 + t.minute
+    return start.hour * 60 + start.minute - 30 <= minute < end.hour * 60 + end.minute
+
+
+def pick_slot(s: Session, slots: list[dict[str, Any]]) -> dict[str, Any] | None:
+    """One slot out of several courses sharing the time: the course recorded most recently in
+    this weekly slot (lectures moved by hand count for the course they were moved to), else the
+    last-used course, else the first. Only the student's own recordings count: imports (Moodle
+    downloads) are often of the other course, the one not attended. ``also`` lists the other
+    courses' names."""
+    from backend.core.models import Lecture, LectureSource
+    from backend.core.state import load_state
+
+    if len(slots) <= 1:
+        return slots[0] if slots else None
+    by_subject: dict[int, dict[str, Any]] = {}
+    for ev in slots:
+        by_subject.setdefault(ev["subject_id"], ev)
+    if len(by_subject) == 1:
+        return slots[0]
+    since = min(ev["start"] for ev in slots) - timedelta(days=120)
+    lectures = s.exec(
+        select(Lecture)
+        .where(col(Lecture.subject_id).in_(list(by_subject)), Lecture.started_at >= since)
+        .where(Lecture.source == LectureSource.recording)
+        .order_by(col(Lecture.started_at).desc())
+    ).all()
+    chosen = None
+    for lec in lectures:
+        ev = by_subject[lec.subject_id]
+        started = lec.started_at if lec.started_at.tzinfo else lec.started_at.replace(tzinfo=UTC)
+        if started < ev["start"] - timedelta(hours=1) and _same_weekly_slot(started, ev):
+            chosen = ev
+            break
+    if chosen is None:
+        chosen = by_subject.get(load_state().get("last_subject_id"), slots[0])  # type: ignore[arg-type]
+    others = [ev["subject_name"] for sid, ev in by_subject.items() if sid != chosen["subject_id"]]
+    return {**chosen, "also": others}
 
 
 def now_and_next(s: Session, now: datetime | None = None) -> dict[str, Any]:
@@ -386,17 +449,20 @@ class TimetableScheduler:
             return
         rec = get_recorder()
         with session_scope() as s:
-            slot = current_slot(s, now)
             if rec.recording:
                 self._maybe_stop(rec, now)
                 return
+            slots = slots_now(s, now)
+            slot = pick_slot(s, slots)
             if slot is None or not self.find_zoom():
                 return
-            row = s.get(TimetableEvent, slot["id"])
-            if row is None or row.auto_recorded:
+            # Courses sharing the slot are one slot: never a second recording for the other.
+            rows = [r for ev in slots if (r := s.get(TimetableEvent, ev["id"])) is not None]
+            if not rows or any(r.auto_recorded for r in rows):
                 return  # started (and maybe stopped by hand) once already
-            row.auto_recorded = True
-            s.add(row)
+            for r in rows:
+                r.auto_recorded = True
+                s.add(r)
             s.commit()
         try:
             rec.start(slot["subject_id"], kind=slot["kind"])
@@ -410,7 +476,7 @@ class TimetableScheduler:
             "notify",
             {
                 "title": "● Recording started automatically",
-                "message": f"{slot['subject_name']} (Zoom is open)",
+                "message": f"{slot['subject_name']} (Zoom is open)" + also_note(slot),
                 "level": "info",
             },
         )
@@ -450,31 +516,35 @@ def uploaded_path(src: TimetableSource) -> Path | None:
     return abs_path(src.file_path) if src.file_path else None
 
 
-def slot_for(s: Session, start: datetime, end: datetime) -> dict[str, Any] | None:
-    """The mapped, not ignored timetable slot a recording from ``start`` to ``end`` belongs to:
-    the one it overlaps most, if that covers at least half the recording (or 20 minutes)."""
+def slots_for(s: Session, start: datetime, end: datetime) -> list[dict[str, Any]]:
+    """The mapped, not ignored timetable slots a recording from ``start`` to ``end`` belongs to,
+    most overlap first: each covers at least half the recording (or 20 minutes). Several when
+    courses share the time."""
     if end <= start:
         end = start + timedelta(minutes=1)
-    best, best_overlap = None, 0.0
+    need = min((end - start).total_seconds() / 2, 20 * 60)
+    found = []
     for ev in events_between(s, start, end):
         if ev["ignored"] or not ev["subject_id"]:
             continue
         overlap = (min(end, ev["end"]) - max(start, ev["start"])).total_seconds()
-        if overlap > best_overlap:
-            best, best_overlap = ev, overlap
-    need = min((end - start).total_seconds() / 2, 20 * 60)
-    return best if best is not None and best_overlap >= need else None
+        if overlap >= need:
+            found.append((overlap, ev))
+    return [ev for _, ev in sorted(found, key=lambda x: -x[0])]
 
 
 def suggest_subject(s: Session, lecture: Any) -> dict[str, Any] | None:
     """If the timetable says this lecture happened during another subject's slot, what to show
-    on the lecture page ("Recorded during ...: move it there?"). None if it fits."""
+    on the lecture page ("Recorded during ...: move it there?"). None if it fits, also when its
+    subject is one of several courses sharing that time."""
     start = lecture.started_at
     if start.tzinfo is None:
         start = start.replace(tzinfo=UTC)
-    slot = slot_for(s, start, start + timedelta(seconds=lecture.duration_s or 0))
-    if slot is None or slot["subject_id"] == lecture.subject_id:
+    slots = slots_for(s, start, start + timedelta(seconds=lecture.duration_s or 0))
+    if not slots or any(ev["subject_id"] == lecture.subject_id for ev in slots):
         return None
+    slot = pick_slot(s, slots)
+    assert slot is not None
     return {
         "subject_id": slot["subject_id"],
         "subject_name": slot["subject_name"],

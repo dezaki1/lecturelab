@@ -158,10 +158,12 @@ class RecorderService:
             self._check_disk_before_start()
             if problem := write_problem(self.settings.data_dir / "subjects"):
                 raise RecorderError(problem)
+            also = ""  # other courses sharing the timetable slot, named in the notice
             if subject_id is None:  # hotkey, tray, auto-record: the timetable knows what's on
                 slot = self._timetable_slot()
                 if slot is not None:
                     subject_id, kind = slot["subject_id"], kind or slot["kind"]
+                    also = _also_note(slot)
             with session_scope() as s:
                 subject = self._pick_subject(s, subject_id)
                 lecture = create_lecture(
@@ -244,7 +246,7 @@ class RecorderService:
         log.info("Recording started: lecture %s (%s)", lecture_id, subject_name)
         self._publish_state()
         bus.publish("lecture", {"id": lecture_id, "subject_id": active.subject_id})
-        msg = f"Recording {subject_name}"
+        msg = f"Recording {subject_name}{also}"
         if first_time:
             msg += (
                 ". Reminder: recording may need the lecturer's OK, and classmates may be audible."
@@ -354,6 +356,7 @@ class RecorderService:
     # Internals ---------------------------------------------------------------------------
     @staticmethod
     def _timetable_slot() -> dict[str, Any] | None:
+        """What's on now; when courses share the slot, the one recorded there before."""
         try:
             from backend.timetable.service import current_slot
 
@@ -523,3 +526,9 @@ def get_recorder() -> RecorderService:
 def set_recorder(service: RecorderService | None) -> None:
     global _service
     _service = service
+
+
+def _also_note(slot: dict[str, Any]) -> str:
+    from backend.timetable.service import also_note
+
+    return also_note(slot)

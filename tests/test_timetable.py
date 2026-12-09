@@ -196,3 +196,119 @@ def test_reminder_once_and_auto_record(client: TestClient, settings: Settings) -
         assert not client.get("/api/recorder").json()["recording"]
     finally:
         bus.remove_listener(listen)
+
+
+def _shared_slot(c: TestClient, start: datetime, minutes: int = 180) -> tuple[int, int]:
+    """ML and ADS share one slot (a timetable with overlapping courses)."""
+    ml, ads = _subjects(c)
+    c.post(
+        "/api/timetable/upload",
+        params={"filename": "shared.ics"},
+        content=ics(
+            ("VL Machine Learning: Supervised Techniques", start, minutes, ""),
+            ("UE Algorithms and Data Structures 2", start, minutes, ""),
+        ),
+    )
+    return ml, ads
+
+
+def _past_lecture(subject_id: int, started_at: datetime, source: str = "recording") -> None:
+    from backend.core.db import session_scope
+    from backend.core.library import create_lecture
+    from backend.core.models import LectureSource, LectureStatus
+
+    with session_scope() as s:
+        subject = s.get(Subject, subject_id)
+        assert subject is not None
+        create_lecture(
+            s,
+            subject,
+            source=LectureSource(source),
+            status=LectureStatus.ready,
+            started_at=started_at,
+        )
+
+
+def test_shared_slot_picks_the_course_recorded_there(client: TestClient) -> None:
+    from backend.core.db import session_scope
+
+    start = NOW - timedelta(minutes=60)
+    ml, ads = _shared_slot(client, start)
+    week_ago = NOW - timedelta(days=7)
+    _past_lecture(ads, week_ago - timedelta(minutes=10))
+    _past_lecture(ml, NOW - timedelta(days=3))  # another weekday: doesn't count
+    _past_lecture(ml, week_ago, source="import")  # a Moodle download of the other course
+    with session_scope() as s:
+        slot = tt.current_slot(s, NOW)
+    assert slot is not None and slot["subject_id"] == ads
+    assert slot["also"] == ["Machine Learning: Supervised Techniques"]
+
+    notes: list[dict] = []
+
+    def listen(evt: Event) -> None:
+        if evt.type == "notify":
+            notes.append(evt.data)
+
+    bus.add_listener(listen)
+    try:
+        st = client.post("/api/recorder/start", json={}).json()  # hotkey / tray / Record
+        assert st["subject_id"] == ads
+        time.sleep(0.3)
+        client.post("/api/recorder/stop")
+    finally:
+        bus.remove_listener(listen)
+    started = [n for n in notes if n["title"] == "● Recording started"]
+    assert "Also at this time: Machine Learning" in started[0]["message"]
+
+    # The most recent recording in the slot wins: a lecture moved to ML last week counts.
+    _past_lecture(ml, week_ago)
+    with session_scope() as s:
+        assert tt.current_slot(s, NOW)["subject_id"] == ml  # type: ignore[index]
+
+
+def test_auto_record_records_a_shared_slot_once(client: TestClient, settings: Settings) -> None:
+    from backend.core.state import update_state
+
+    start = NOW + timedelta(seconds=90)
+    _, ads = _shared_slot(client, start, minutes=60)
+    update_state(last_subject_id=ads)  # no history in this slot: the last-used course
+    notes: list[dict] = []
+
+    def listen(evt: Event) -> None:
+        if evt.type == "notify":
+            notes.append(evt.data)
+
+    bus.add_listener(listen)
+    try:
+        settings.timetable.auto_record = True
+        sch = tt.TimetableScheduler(find_zoom=lambda: True)
+        sch.auto_record(start + timedelta(minutes=1))
+        st = client.get("/api/recorder").json()
+        assert st["recording"] and st["subject_id"] == ads
+        time.sleep(0.3)
+        client.post("/api/recorder/stop")  # stopped by hand
+        sch.auto_record(start + timedelta(minutes=2))  # not again, not for the other course
+        assert not client.get("/api/recorder").json()["recording"]
+    finally:
+        bus.remove_listener(listen)
+    auto = [n for n in notes if n["title"] == "● Recording started automatically"]
+    assert len(auto) == 1 and "Also at this time: Machine Learning" in auto[0]["message"]
+
+
+def test_no_move_suggestion_when_the_course_shares_the_slot(client: TestClient) -> None:
+    from types import SimpleNamespace
+
+    from backend.core.db import session_scope
+
+    start = NOW - timedelta(minutes=60)
+    ml, ads = _shared_slot(client, start)
+    other = client.post("/api/subjects", json={"name": "Statistics"}).json()["id"]
+
+    def lecture(subject_id: int) -> SimpleNamespace:
+        return SimpleNamespace(started_at=start, duration_s=5400, subject_id=subject_id)
+
+    with session_scope() as s:
+        assert tt.suggest_subject(s, lecture(ads)) is None  # filed under one of the two
+        assert tt.suggest_subject(s, lecture(ml)) is None
+        hint = tt.suggest_subject(s, lecture(other))
+    assert hint is not None and hint["subject_id"] in (ml, ads)
